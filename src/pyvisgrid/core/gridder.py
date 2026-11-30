@@ -993,30 +993,24 @@ class Gridder:
         if isinstance(vis_weights, Tensor):
             vis_weights = vis_weights.detach().cpu().numpy()
 
+        # visibilities [N_MEAS, N_CHAN, CORR]
         vis_data = vis_data.get_values()
 
         if isinstance(vis_data, Tensor) and vis_data.device.type != "cpu":
             vis_data = vis_data.detach().cpu().numpy()
 
-        if vis_data.ndim != 7:
-            if vis_data.ndim == 3:
-                if vis_weights is None:
-                    corr_weights = np.ones(vis_data.shape)
-                else:
-                    corr_weights = np.broadcast_to(
-                        np.asarray(vis_weights, dtype=np.float64)[..., None],
-                        vis_data.shape,
-                    )
+        if vis_weights is None:
+            corr_weights = np.ones(vis_data.shape)
+        else:
+            corr_weights = np.broadcast_to(
+                np.asarray(vis_weights, dtype=np.float64)[..., None],
+                vis_data.shape,
+            )
 
-                vis_data = np.stack(
-                    [vis_data.real, vis_data.imag, corr_weights],
-                    axis=3,
-                )[:, None, None, :, None, ...]
-            else:
-                raise RuntimeError(
-                    "Expected vis_data to be of dimension 3 or 7 but got"
-                    f"{vis_data.ndim}"
-                )
+        vis_data = np.stack(
+            [vis_data.real, vis_data.imag, corr_weights],
+            axis=3,
+        )
 
         if include_array_layout:
             array = obs.array
