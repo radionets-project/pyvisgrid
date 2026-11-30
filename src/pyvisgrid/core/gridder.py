@@ -1026,8 +1026,8 @@ class Gridder:
             axis=3,
         )
 
-            array = obs.array
-            positions = obs.array_earth_loc.value
+        array = obs.array
+        positions = obs.array_earth_loc.value
 
         layout = Layout.from_dataframe(
             df=pd.DataFrame(
