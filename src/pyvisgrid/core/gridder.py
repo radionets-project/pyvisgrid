@@ -20,17 +20,15 @@ if TYPE_CHECKING:
     from pyvisgen.simulation import Observation, Visibilities
     from radiotools.layouts import Layout
 
-try:
-    import pandas as pd
-    from radiotools.layouts import Layout
-
-    include_array_layout = True
-except ImportError:
-    include_array_layout = False
-
+import pandas as pd
+from radiotools.layouts import Layout
 
 from pyvisgrid import plotting
-from pyvisgrid.core.stokes import get_ms_data_idx, get_stokes_from_vis_data
+from pyvisgrid.core.stokes import (
+    get_fits_data_idx,
+    get_ms_data_idx,
+    get_stokes_from_vis_data,
+)
 from pyvisgrid.core.weights import (
     combine_weights,
     get_stokes_weights_from_vis_data,
@@ -402,7 +400,7 @@ class Gridder:
 
         self.fov: float = np.deg2rad(fov / 3600)  # convert from asec to rad
 
-        self.stokes: dict = dict()  # initialize stokes component dictionary
+        self.stokes: dict = {}  # initialize stokes component dictionary
 
     def __str__(self) -> str:
         return str(self.__dict__)
@@ -709,6 +707,7 @@ class Gridder:
         path: str,
         img_size: int,
         fov: float,
+        stokes_component: str = "I",
         uv_colnames: dict | None = None,
     ) -> Gridder:
         """Initializes the gridder with the visibility data in a
@@ -739,15 +738,15 @@ class Gridder:
         path = Path(path)
         file = fits.open(path)
 
-        data = file[0].data.T
+        data = file[0].data
 
         if uv_colnames["u"] is None and uv_colnames["v"] is None:
             try:
-                u_meter = data["UU"].T * c.value
-                v_meter = data["VV"].T * c.value
+                u_meter = data["UU"] * c.value
+                v_meter = data["VV"] * c.value
             except KeyError:
-                u_meter = data["UU--"].T * c.value
-                v_meter = data["VV--"].T * c.value
+                u_meter = data["UU--"] * c.value
+                v_meter = data["VV--"] * c.value
         elif (uv_colnames["u"] is None and uv_colnames["v"] is not None) or (
             uv_colnames["u"] is not None and uv_colnames["v"] is None
         ):
@@ -756,21 +755,40 @@ class Gridder:
                 "both the names for u and v have to be set!"
             )
         else:
-            u_meter = data[uv_colnames[0]].T * c.value
-            v_meter = data[uv_colnames[1]].T * c.value
+            u_meter = data[uv_colnames[0]] * c.value
+            v_meter = data[uv_colnames[1]] * c.value
 
         times = Time(data["DATE"], format="jd").mjd
 
-        vis = file[0].data["DATA"]
-        stokes_i = (
-            (vis[..., 0, 0] + 1j * vis[..., 0, 1])
-            + (vis[..., 1, 0] + 1j * vis[..., 1, 1])
-        ).ravel()[:, None]
+        # --- DATA ARRAY AXES ---
+        # AX1: REAL / IMAG / WEIGHTS
+        # AX2: POLARIZATIONS (-1=RR, -2=LL, -3=RL, -4=LR)
+        # AX3: REF FREQ -> 1
+        # AX4: IF -> Frequency Bands
+        # AX5: RA -> 1
+        # AX6: DEC -> 1
+        # AX7: N_MEASUREMENTS
 
-        # UVFITS stores the weight of each correlation in the last entry of
-        # the COMPLEX axis. Negative weights mark flagged data.
-        corr_weights = np.clip(vis[..., :2, 2], a_min=0.0, a_max=None)
-        weights = combine_weights(corr_weights[..., 0], corr_weights[..., 1]).ravel()
+        data = file[0].data["DATA"].T
+
+        vis = data[0] + 1j * data[1]
+        header = file[0].header
+
+        stokes_calc_param = get_fits_data_idx(
+            stokes_comp=stokes_component,
+            crval3=header["CRVAL3"],
+            cdelt3=header["CDELT3"],
+            naxis3=header["NAXIS3"],
+        )
+        data_idx = stokes_calc_param["data_idx"]
+
+        stokes = vis[data_idx[0]] + stokes_calc_param["signum"] * vis[data_idx[1]]
+
+        if stokes_calc_param["imaginary"]:
+            stokes = 1j * stokes
+
+        corr_weights = np.clip(data[2, data_idx], a_min=0.0, a_max=None)
+        weights = combine_weights(corr_weights[0], corr_weights[1]).ravel()
 
         instance = cls(
             u_meter=u_meter,
@@ -782,12 +800,10 @@ class Gridder:
             src_dec=file[0].header["CRVAL7"] * 3600,
             ref_frequency=file[0].header["CRVAL4"],
             frequency_offsets=file[1].data["IF FREQ"],
-            antenna_layout=Layout.from_uv_fits(path=path, sefd=0)
-            if include_array_layout
-            else None,
+            antenna_layout=Layout.from_uv_fits(path=path, sefd=0),
         )
 
-        instance.stokes["I"] = GridData(vis_data=stokes_i, weights=weights)
+        instance.stokes["I"] = GridData(vis_data=stokes.ravel(), weights=weights)
 
         return instance
 
@@ -924,9 +940,7 @@ class Gridder:
             src_dec=src_dec,
             ref_frequency=ref_frequency,
             frequency_offsets=frequency_offsets,
-            antenna_layout=Layout.from_measurement_set(root_path=path, sefd=0)
-            if include_array_layout
-            else None,
+            antenna_layout=Layout.from_measurement_set(root_path=path, sefd=0),
         )
 
         instance.stokes[stokes_component] = GridData(
@@ -1012,27 +1026,24 @@ class Gridder:
             axis=3,
         )
 
-        if include_array_layout:
             array = obs.array
             positions = obs.array_earth_loc.value
 
-            layout = Layout.from_dataframe(
-                df=pd.DataFrame(
-                    {
-                        "station_name": array.st_num,
-                        "x": positions["x"],
-                        "y": positions["y"],
-                        "z": positions["z"],
-                        "dish_dia": array.diam,
-                        "el_low": array.el_low,
-                        "el_high": array.el_high,
-                        "sefd": array.sefd,
-                        "altitude": array.altitude,
-                    }
-                )
+        layout = Layout.from_dataframe(
+            df=pd.DataFrame(
+                {
+                    "station_name": array.st_num,
+                    "x": positions["x"],
+                    "y": positions["y"],
+                    "z": positions["z"],
+                    "dish_dia": array.diam,
+                    "el_low": array.el_low,
+                    "el_high": array.el_high,
+                    "sefd": array.sefd,
+                    "altitude": array.altitude,
+                }
             )
-        else:
-            layout = None
+        )
 
         instance = cls(
             u_meter=u_meter.cpu().numpy(),

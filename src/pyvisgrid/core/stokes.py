@@ -70,6 +70,21 @@ CORR_TYPES = [
 
 CORR_TYPES = dict(zip(CORR_TYPES, np.arange(len(CORR_TYPES)).tolist()))
 
+FITS_CORR_TYPES = {
+    "I": 1,
+    "Q": 2,
+    "U": 3,
+    "V": 4,
+    "RR": -1,
+    "LL": -2,
+    "RL": -3,
+    "LR": -4,
+    "XX": -5,
+    "YY": -6,
+    "XY": -7,
+    "YX": -8,
+}
+
 
 def get_stokes_from_vis_data(
     vis_data: Visibilities, stokes_comp: str, polarization: str
@@ -182,36 +197,62 @@ def compute_single_stokes_component(
     return real + 1j * imag
 
 
-def get_ms_data_idx(stokes_comp: str, corr_types: ArrayLike) -> dict:
+@dataclass
+class Correlation:
+    name: str
+    corr_types: ArrayLike
 
-    @dataclass
-    class Correlation:
-        name: str
+    def get_corr_idx(self) -> int:
+        raise NotImplementedError()
 
-        def get_corr_idx(self) -> int:
-            return CORR_TYPES[self.name]
+    def is_in_types(self) -> bool:
+        return self.get_corr_idx() in self.corr_types
 
-        def is_in_types(self) -> bool:
-            return self.get_corr_idx() in corr_types
+    def get_data_idx(self) -> int:
+        return int(np.argwhere(self.corr_types == self.get_corr_idx()).ravel()[0])
 
-        def get_data_idx(self) -> int:
-            return int(np.argwhere(corr_types == self.get_corr_idx()).ravel()[0])
 
-    def _decode_stokes_formula(formula: str):
-        imaginary = formula.startswith("i")
-        signum = -1 if "-" in formula else 1
-        correlations = (
-            formula.replace("i", "")
-            .replace("(", "")
-            .replace(")", "")
-            .split("-" if signum == -1 else "+")
-        )
-        return {
-            "imaginary": imaginary,
-            "signum": signum,
-            "correlations": [Correlation(name) for name in correlations],
-        }
+class MSCorrelation(Correlation):
+    def get_corr_idx(self) -> int:
+        return CORR_TYPES[self.name]
 
+
+class FITSCorrelation(Correlation):
+    def get_corr_idx(self) -> int:
+        return FITS_CORR_TYPES[self.name]
+
+
+def _decode_stokes_formula(formula: str, corr_types: ArrayLike, file_type: str):
+    imaginary = formula.startswith("i")
+    signum = -1 if "-" in formula else 1
+    correlations = (
+        formula.replace("i", "")
+        .replace("(", "")
+        .replace(")", "")
+        .split("-" if signum == -1 else "+")
+    )
+
+    match file_type.lower():
+        case "ms":
+            correlation_obj = [
+                MSCorrelation(name=name, corr_types=corr_types) for name in correlations
+            ]
+        case "fits":
+            correlation_obj = [
+                FITSCorrelation(name=name, corr_types=corr_types)
+                for name in correlations
+            ]
+        case _:
+            raise ValueError("Valid file types are 'FITS' or 'MS'!")
+
+    return {
+        "imaginary": imaginary,
+        "signum": signum,
+        "correlations": correlation_obj,
+    }
+
+
+def _get_data_idx(stokes_comp: str, corr_types: ArrayLike, file_type: str) -> dict:
     output = {
         "imaginary": False,
         "signum": 1,
@@ -220,7 +261,9 @@ def get_ms_data_idx(stokes_comp: str, corr_types: ArrayLike) -> dict:
 
     for mode in ["circular", "linear"]:
         calc_params = _decode_stokes_formula(
-            STOKES_PARAMETER_FORMULAS[stokes_comp][mode]
+            STOKES_PARAMETER_FORMULAS[stokes_comp][mode],
+            corr_types=corr_types,
+            file_type=file_type,
         )
         valid = [
             correlation.is_in_types() for correlation in calc_params["correlations"]
@@ -242,3 +285,17 @@ def get_ms_data_idx(stokes_comp: str, corr_types: ArrayLike) -> dict:
         )
 
     return output
+
+
+def get_fits_data_idx(stokes_comp: str, crval3: int, cdelt3: int, naxis3: int) -> dict:
+    return _get_data_idx(
+        stokes_comp=stokes_comp,
+        corr_types=np.arange(
+            start=crval3, stop=crval3 + cdelt3 * naxis3, step=cdelt3, dtype=int
+        ),
+        file_type="FITS",
+    )
+
+
+def get_ms_data_idx(stokes_comp: str, corr_types: ArrayLike) -> dict:
+    return _get_data_idx(stokes_comp=stokes_comp, corr_types=corr_types, file_type="MS")

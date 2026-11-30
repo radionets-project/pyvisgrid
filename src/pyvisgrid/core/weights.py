@@ -1,18 +1,19 @@
 import numpy as np
+from casacore.tables import table
 
 from pyvisgrid.core.stokes import get_stokes_from_vis_data
 
 
-def read_ms_weights(tab, shape: tuple[int, int, int]) -> np.ndarray:
+def read_ms_weights(tab: table, shape: tuple[int, int, int]) -> np.ndarray:
     """Noise weights of shape (nrow, nchan, ncorr):
     WEIGHT_SPECTRUM → WEIGHT (broadcast over channels) → 1/SIGMA^2."""
     cols = tab.colnames()
     if "WEIGHT_SPECTRUM" in cols and tab.iscelldefined("WEIGHT_SPECTRUM", 0):
-        return tab.getcol("WEIGHT_SPECTRUM").astype(np.float64)
+        return tab.getcol("WEIGHT_SPECTRUM")
     if "WEIGHT" in cols:
-        w = tab.getcol("WEIGHT").astype(np.float64)
+        w = tab.getcol("WEIGHT")
     else:
-        sigma = tab.getcol("SIGMA").astype(np.float64)
+        sigma = tab.getcol("SIGMA")
         w = np.divide(1.0, sigma**2, out=np.zeros_like(sigma), where=sigma > 0)
     return np.broadcast_to(w[:, None, :], shape).copy()
 
