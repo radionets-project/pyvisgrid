@@ -939,7 +939,7 @@ def plot_dirty_image(
         fig_args = {}
 
     if save_args is None:
-        save_args = dict(bbox_inches="tight")
+        save_args = {"bbox_inches": "tight"}
 
     fig, ax = _configure_axes(fig=fig, ax=ax, fig_args=fig_args)
 
@@ -1002,7 +1002,9 @@ def plot_dirty_image(
         **plot_args,
     )
 
-    _configure_colorbar(mappable=im, ax=ax, fig=fig, label="Flux Density / Jy/pix")
+    _configure_colorbar(
+        mappable=im, ax=ax, fig=fig, label="Flux Density / Jy beam$^{-1}$"
+    )
 
     if save_to is not None:
         fig.savefig(save_to, **save_args)

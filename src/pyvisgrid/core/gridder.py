@@ -803,7 +803,9 @@ class Gridder:
             antenna_layout=Layout.from_uv_fits(path=path, sefd=0),
         )
 
-        instance.stokes["I"] = GridData(vis_data=stokes.ravel(), weights=weights)
+        instance.stokes[stokes_component] = GridData(
+            vis_data=stokes.ravel(), weights=weights
+        )
 
         return instance
 
