@@ -18,7 +18,7 @@ STOKES_PARAMETER_FORMULAS = {
     },
     "Q": {
         "linear": "XX-YY",
-        "circular": "RL-LR",
+        "circular": "RL+LR",
     },
     "U": {
         "linear": "XY+YX",
