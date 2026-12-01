@@ -1244,7 +1244,9 @@ class Gridder:
         )
         data_idx = stokes_calc_param["data_idx"]
 
-        stokes = vis_data[data_idx[0]] + stokes_calc_param["signum"] * vis_data[data_idx[1]]
+        stokes = (
+            vis_data[data_idx[0]] + stokes_calc_param["signum"] * vis_data[data_idx[1]]
+        )
 
         if stokes_calc_param["imaginary"]:
             stokes = 1j * stokes
