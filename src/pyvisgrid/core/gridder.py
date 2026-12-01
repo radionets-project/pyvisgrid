@@ -1088,7 +1088,6 @@ class Gridder:
         *,
         fov: float,
         stokes_components: str | list[str] = "I",
-        polarizations: str | list[str] | None = None,
         station_ids_unavail: float = 0.0,
         img_size: int | None = None,
     ) -> Gridder:
@@ -1111,8 +1110,13 @@ class Gridder:
         polarizations : str | list[str] | None, optional
             The polarization type. Default: ``None``.
         station_ids_unavail : float, optional
-            Percentage of station ids that are unavailable during the observation.
-            This allows simulating reduced operation capacity even after the main
+            Fraction of visibilities to discard by disabling randomly selected
+            stations for the entire observation. Since a baseline is lost if
+            either of its stations is disabled, a fraction
+            ``1 - sqrt(1 - station_ids_unavail)`` of the stations is disabled.
+            The achieved fraction is approximate, as only whole stations can be
+            removed and baselines may contribute different numbers of
+            measurements. This allows simulating reduced operation capacity even after the main
             simulation in pyvisgen and thus avoids having to rerun the same simulation
             with different reduced arrays. Default: ``0.0``
         img_size : int or None, optional
@@ -1139,91 +1143,80 @@ class Gridder:
         ...     station_ids_unavail=0.5,
         ... ).grid()
         >>> gridded_vis_reduced.vis_data.shape
-        (288,)
+        (672,)
 
-        Note that this only disables a randomized selection of antennas for the
-        entire observation. Depending on the visibility of the source, the data taken
-        by the antennas may vary during measurement, and the resulting visibilites
-        dataset may be smaller or larger than expected (see, e.g., the shapes
-        ``(1344,)`` vs ``(288,)`` although only half of the antennas were unavailable).
+        Note that this disables a randomized selection of whole antennas for the
+        entire observation. Since removing a single antenna removes all baselines it
+        is part of, the number of remaining visibilities can only be matched
+        approximately, and the exact value varies between calls.
 
         See Also
         --------
         :class:`~pyvisgen.io.datawriters.UVH5Writer` : The `UVH5` data writer
             class as implemented in :mod:`pyvisgen`, outlining the file structure.
         """
+        if not 0.0 <= station_ids_unavail <= 1.0:
+            raise ValueError(
+                "'station_ids_unavail' has to be in [0, 1], "
+                f"got {station_ids_unavail}."
+            )
+
         rng = np.random.default_rng()
 
         with h5py.File(file) as hf:
             st_ids = np.asarray(hf["uvw"]["st_id_pairs"])
             unique_st_ids = np.unique(st_ids)
 
+            # Drop a fraction of stations to vary visibility density
+            # A fraction (1 - s) of the stations keeps ~(1 - s)^2 of the
+            # visibilities.
+            station_frac_unavail = 1 - np.sqrt(1 - station_ids_unavail)
+
             unavail = rng.choice(
                 unique_st_ids,
-                size=int(len(unique_st_ids) * station_ids_unavail),
+                size=round(len(unique_st_ids) * station_frac_unavail),
                 replace=False,
             )
             avail = ~np.isin(st_ids, unavail).any(axis=1)
 
             vis = hf["visibilities"]
+            # V_xx are stored as [N_MEAS, N_CHAN]
             V11 = np.asarray(vis["V_11"])[avail]
             V22 = np.asarray(vis["V_22"])[avail]
             V12 = np.asarray(vis["V_12"])[avail]
             V21 = np.asarray(vis["V_21"])[avail]
 
-            vis_data = np.permute_dims(
-                np.concatenate([V11[None], V22[None], V12[None], V21[None]], axis=0),
-                axes=(1, 2, 0),
-            )
-
-            # natural weights (1/sigma^2) of shape (N_MEASUREMENTS, N_CHANNELS),
-            # the same for every correlation. Older files do not contain weights.
-            if "weights" in vis:
-                vis_weights = np.asarray(vis["weights"], dtype=np.float64)[avail]
-            else:
-                vis_weights = None
-
-            if vis_data.ndim != 7:
-                if vis_data.ndim == 3:
-                    if vis_weights is None:
-                        corr_weights = np.ones(vis_data.shape)
-                    else:
-                        corr_weights = np.broadcast_to(
-                            vis_weights[..., None], vis_data.shape
-                        )
-
-                    vis_data = np.stack(
-                        [vis_data.real, vis_data.imag, corr_weights],
-                        axis=3,
-                    )[:, None, None, :, None, ...]
-                else:
-                    raise RuntimeError(
-                        "Expected vis_data to be of dimension 3 or 7 but got"
-                        f"{vis_data.ndim}"
-                    )
-
+            # visibilities [N_CORR, N_CHAN, N_MEAS]
+            # --- Correlations ---
+            # POL_TYPE -> Observation.polarization
+            # CORR_ORDER -> [V_11 V_22 V_12 V_21]
+            vis_data = np.stack([V11, V22, V12, V21], axis=0).transpose(0, 2, 1)
             del V11, V22, V12, V21
 
-            u_meter = np.asarray(hf["uvw"]["u"])[avail]
-            v_meter = np.asarray(hf["uvw"]["v"])[avail]
+        # natural weights (1/sigma^2) of shape (N_MEASUREMENTS, N_CHANNELS),
+        # the same for every correlation
+        weights = getattr(vis_data, "weights", None)
 
-            times = np.asarray(hf["times"])[avail]
+        u_meter = np.asarray(hf["uvw"]["u"])[avail]
+        v_meter = np.asarray(hf["uvw"]["v"])[avail]
 
-            if not img_size:
-                try:
-                    img_size = hf["sky"]["SI"].shape[-1]
-                except KeyError as e:
-                    raise RuntimeError(
-                        f"'img_size' could not be read from {file}. Please use the "
-                        "'img_size' keyword argument instead."
-                    ) from e
+        times = np.asarray(hf["times"])[avail]
 
-            frequency_bands = np.asarray(hf["frequency_bands"])
-            ref_frequency = frequency_bands[0]
-            frequency_offsets = frequency_bands - ref_frequency
+        if not img_size:
+            try:
+                img_size = hf["sky"]["SI"].shape[-1]
+            except KeyError as e:
+                raise RuntimeError(
+                    f"'img_size' could not be read from {file}. Please use the "
+                    "'img_size' keyword argument instead."
+                ) from e
 
-            ra = np.float64(hf["obs"]["ra"])
-            dec = np.float64(hf["obs"]["dec"])
+        frequency_bands = np.asarray(hf["frequency_bands"])
+        ref_frequency = frequency_bands[0]
+        frequency_offsets = frequency_bands - ref_frequency
+
+        ra = np.float64(hf["obs"]["ra"])
+        dec = np.float64(hf["obs"]["dec"])
 
         instance = cls(
             u_meter=u_meter,
@@ -1269,6 +1262,8 @@ class Gridder:
         #     instance.stokes[stokes_comp] = GridData(
         #         vis_data=stokes_vis, weights=stokes_weights
         #     )
+
+        instance.stokes[stokes_component] = GridData(vis_data=stokes, weights=weights)
 
         return instance
 
