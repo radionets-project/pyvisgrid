@@ -27,7 +27,7 @@ STOKES_PARAMETER_FORMULAS = {
 }
 
 # From http://github.com/casacore/casacore/blob/master/measures/Measures/Stokes.h
-CORR_TYPES = [
+MS_CORR_TYPES = [
     "Undefined",
     # standard stokes parameters
     "I",
@@ -60,7 +60,7 @@ CORR_TYPES = [
     "QQ",
 ]
 
-CORR_TYPES = dict(zip(CORR_TYPES, np.arange(len(CORR_TYPES)).tolist()))
+MS_CORR_TYPES = dict(zip(MS_CORR_TYPES, np.arange(len(MS_CORR_TYPES)).tolist()))
 
 FITS_CORR_TYPES = {
     "I": 1,
@@ -95,7 +95,7 @@ class Correlation:
 
 class MSCorrelation(Correlation):
     def get_corr_idx(self) -> int:
-        return CORR_TYPES[self.name]
+        return MS_CORR_TYPES[self.name]
 
 
 class FITSCorrelation(Correlation):

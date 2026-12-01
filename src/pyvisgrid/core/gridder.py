@@ -10,7 +10,6 @@ from astropy.constants import c
 from astropy.io import fits
 from astropy.time import Time
 from casacore.tables import table
-from numpy.exceptions import AxisError
 from numpy.typing import ArrayLike
 from torch import Tensor
 from tqdm.auto import tqdm
@@ -24,14 +23,9 @@ import pandas as pd
 from radiotools.layouts import Layout
 
 from pyvisgrid import plotting
-from pyvisgrid.core.stokes import (
-    get_fits_data_idx,
-    get_ms_data_idx,
-    get_stokes_from_vis_data,
-)
+from pyvisgrid.core.stokes import FITS_CORR_TYPES, get_fits_data_idx, get_ms_data_idx
 from pyvisgrid.core.weights import (
     combine_weights,
-    get_stokes_weights_from_vis_data,
     read_ms_weights,
 )
 
@@ -1021,13 +1015,13 @@ class Gridder:
 
         match obs.polarization:
             case "linear":
-                crval3 = -5
+                crval3 = FITS_CORR_TYPES["XX"]
                 naxis3 = 4
             case "circular":
-                crval3 = -1
+                crval3 = FITS_CORR_TYPES["RR"]
                 naxis3 = 4
             case None:
-                crval3 = -5
+                crval3 = FITS_CORR_TYPES["XX"]
                 naxis3 = 2
             case _:
                 raise ValueError(
@@ -1243,38 +1237,38 @@ class Gridder:
             src_dec=dec,
         )
 
-        if isinstance(stokes_components, str):
-            stokes_components = [stokes_components]
-
-        if polarizations is None:
-            polarizations = ""
-
-        if isinstance(polarizations, str):
-            polarizations = [polarizations]
-
-        if len(stokes_components) != len(polarizations):
-            raise IndexError(
-                "The length of stokes_components has to be equal "
-                "to the length of polarizations!"
-            )
-
-        for stokes_comp, polarization in zip(stokes_components, polarizations):
-            # get stokes visibilities depending on stokes component to grid
-            # and polarization mode
-            stokes_vis = get_stokes_from_vis_data(vis_data, stokes_comp, polarization)
-            stokes_weights = get_stokes_weights_from_vis_data(
-                vis_data, stokes_comp, polarization
-            )
-            try:
-                stokes_vis = stokes_vis.swapaxes(0, 1).ravel()
-                stokes_weights = stokes_weights.swapaxes(0, 1).ravel()
-            except AxisError:
-                stokes_vis = stokes_vis.ravel()
-                stokes_weights = stokes_weights.ravel()
-
-            instance.stokes[stokes_comp] = GridData(
-                vis_data=stokes_vis, weights=stokes_weights
-            )
+        # if isinstance(stokes_components, str):
+        #     stokes_components = [stokes_components]
+        #
+        # if polarizations is None:
+        #     polarizations = ""
+        #
+        # if isinstance(polarizations, str):
+        #     polarizations = [polarizations]
+        #
+        # if len(stokes_components) != len(polarizations):
+        #     raise IndexError(
+        #         "The length of stokes_components has to be equal "
+        #         "to the length of polarizations!"
+        #     )
+        #
+        # for stokes_comp, polarization in zip(stokes_components, polarizations):
+        #     # get stokes visibilities depending on stokes component to grid
+        #     # and polarization mode
+        #     stokes_vis = get_stokes_from_vis_data(vis_data, stokes_comp, polarization)
+        #     stokes_weights = get_stokes_weights_from_vis_data(
+        #         vis_data, stokes_comp, polarization
+        #     )
+        #     try:
+        #         stokes_vis = stokes_vis.swapaxes(0, 1).ravel()
+        #         stokes_weights = stokes_weights.swapaxes(0, 1).ravel()
+        #     except AxisError:
+        #         stokes_vis = stokes_vis.ravel()
+        #         stokes_weights = stokes_weights.ravel()
+        #
+        #     instance.stokes[stokes_comp] = GridData(
+        #         vis_data=stokes_vis, weights=stokes_weights
+        #     )
 
         return instance
 
