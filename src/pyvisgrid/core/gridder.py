@@ -1087,7 +1087,7 @@ class Gridder:
         file: str | Path,
         *,
         fov: float,
-        stokes_components: str | list[str] = "I",
+        stokes_component: str | list[str] = "I",
         station_ids_unavail: float = 0.0,
         img_size: int | None = None,
     ) -> Gridder:
@@ -1192,9 +1192,44 @@ class Gridder:
             vis_data = np.stack([V11, V22, V12, V21], axis=0).transpose(0, 2, 1)
             del V11, V22, V12, V21
 
+            pol = hf["obs"].attrs.get("polarization", "")
+            polarization = pol or None
+
         # natural weights (1/sigma^2) of shape (N_MEASUREMENTS, N_CHANNELS),
         # the same for every correlation
-        weights = getattr(vis_data, "weights", None)
+        vis_weights = getattr(vis_data, "weights", None)
+
+        match polarization:
+            case "linear":
+                crval3 = FITS_CORR_TYPES["XX"]
+                naxis3 = 4
+            case "circular":
+                crval3 = FITS_CORR_TYPES["RR"]
+                naxis3 = 4
+            case None:
+                crval3 = FITS_CORR_TYPES["XX"]
+                naxis3 = 2
+            case _:
+                raise ValueError(
+                    "Invalid polarization value for "
+                    "pyvisgen.simulation.Observation object."
+                )
+
+        stokes_calc_param = get_fits_data_idx(
+            stokes_comp=stokes_component,
+            crval3=crval3,
+            cdelt3=-1,
+            naxis3=naxis3,
+        )
+        data_idx = stokes_calc_param["data_idx"]
+
+        stokes = vis[data_idx[0]] + stokes_calc_param["signum"] * vis[data_idx[1]]
+
+        if stokes_calc_param["imaginary"]:
+            stokes = 1j * stokes
+
+        corr_weights = np.clip(vis_weights, a_min=0.0, a_max=None)
+        weights = combine_weights(corr_weights, corr_weights).ravel()
 
         u_meter = np.asarray(hf["uvw"]["u"])[avail]
         v_meter = np.asarray(hf["uvw"]["v"])[avail]
@@ -1228,39 +1263,6 @@ class Gridder:
             src_ra=ra,
             src_dec=dec,
         )
-
-        # if isinstance(stokes_components, str):
-        #     stokes_components = [stokes_components]
-        #
-        # if polarizations is None:
-        #     polarizations = ""
-        #
-        # if isinstance(polarizations, str):
-        #     polarizations = [polarizations]
-        #
-        # if len(stokes_components) != len(polarizations):
-        #     raise IndexError(
-        #         "The length of stokes_components has to be equal "
-        #         "to the length of polarizations!"
-        #     )
-        #
-        # for stokes_comp, polarization in zip(stokes_components, polarizations):
-        #     # get stokes visibilities depending on stokes component to grid
-        #     # and polarization mode
-        #     stokes_vis = get_stokes_from_vis_data(vis_data, stokes_comp, polarization)
-        #     stokes_weights = get_stokes_weights_from_vis_data(
-        #         vis_data, stokes_comp, polarization
-        #     )
-        #     try:
-        #         stokes_vis = stokes_vis.swapaxes(0, 1).ravel()
-        #         stokes_weights = stokes_weights.swapaxes(0, 1).ravel()
-        #     except AxisError:
-        #         stokes_vis = stokes_vis.ravel()
-        #         stokes_weights = stokes_weights.ravel()
-        #
-        #     instance.stokes[stokes_comp] = GridData(
-        #         vis_data=stokes_vis, weights=stokes_weights
-        #     )
 
         instance.stokes[stokes_component] = GridData(vis_data=stokes, weights=weights)
 
