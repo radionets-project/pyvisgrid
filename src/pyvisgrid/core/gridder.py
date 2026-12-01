@@ -1157,8 +1157,7 @@ class Gridder:
         """
         if not 0.0 <= station_ids_unavail <= 1.0:
             raise ValueError(
-                "'station_ids_unavail' has to be in [0, 1], "
-                f"got {station_ids_unavail}."
+                f"'station_ids_unavail' has to be in [0, 1], got {station_ids_unavail}."
             )
 
         rng = np.random.default_rng()
