@@ -1195,9 +1195,30 @@ class Gridder:
             pol = hf["obs"]["polarization"].asstr()[()]
             polarization = pol or None
 
-        # natural weights (1/sigma^2) of shape (N_MEASUREMENTS, N_CHANNELS),
-        # the same for every correlation
-        vis_weights = getattr(vis_data, "weights", None)
+            # natural weights (1/sigma^2) of shape (N_MEASUREMENTS, N_CHANNELS),
+            # the same for every correlation
+            vis_weights = np.asarray(vis["weights"])[avail]
+
+            u_meter = np.asarray(hf["uvw"]["u"])[avail]
+            v_meter = np.asarray(hf["uvw"]["v"])[avail]
+
+            times = np.asarray(hf["times"])[avail]
+
+            if not img_size:
+                try:
+                    img_size = hf["sky"]["SI"].shape[-1]
+                except KeyError as e:
+                    raise RuntimeError(
+                        f"'img_size' could not be read from {file}. Please use the "
+                        "'img_size' keyword argument instead."
+                    ) from e
+
+            frequency_bands = np.asarray(hf["frequency_bands"])
+            ref_frequency = frequency_bands[0]
+            frequency_offsets = frequency_bands - ref_frequency
+
+            ra = np.float64(hf["obs"]["ra"])
+            dec = np.float64(hf["obs"]["dec"])
 
         match polarization:
             case "linear":
@@ -1223,34 +1244,13 @@ class Gridder:
         )
         data_idx = stokes_calc_param["data_idx"]
 
-        stokes = vis[data_idx[0]] + stokes_calc_param["signum"] * vis[data_idx[1]]
+        stokes = vis_data[data_idx[0]] + stokes_calc_param["signum"] * vis_data[data_idx[1]]
 
         if stokes_calc_param["imaginary"]:
             stokes = 1j * stokes
 
         corr_weights = np.clip(vis_weights, a_min=0.0, a_max=None)
         weights = combine_weights(corr_weights, corr_weights).ravel()
-
-        u_meter = np.asarray(hf["uvw"]["u"])[avail]
-        v_meter = np.asarray(hf["uvw"]["v"])[avail]
-
-        times = np.asarray(hf["times"])[avail]
-
-        if not img_size:
-            try:
-                img_size = hf["sky"]["SI"].shape[-1]
-            except KeyError as e:
-                raise RuntimeError(
-                    f"'img_size' could not be read from {file}. Please use the "
-                    "'img_size' keyword argument instead."
-                ) from e
-
-        frequency_bands = np.asarray(hf["frequency_bands"])
-        ref_frequency = frequency_bands[0]
-        frequency_offsets = frequency_bands - ref_frequency
-
-        ra = np.float64(hf["obs"]["ra"])
-        dec = np.float64(hf["obs"]["dec"])
 
         instance = cls(
             u_meter=u_meter,
