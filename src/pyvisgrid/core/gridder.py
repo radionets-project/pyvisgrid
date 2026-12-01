@@ -1192,7 +1192,7 @@ class Gridder:
             vis_data = np.stack([V11, V22, V12, V21], axis=0).transpose(0, 2, 1)
             del V11, V22, V12, V21
 
-            pol = hf["obs"].attrs.get("polarization", "")
+            pol = hf["obs"]["polarization"].asstr()[()]
             polarization = pol or None
 
         # natural weights (1/sigma^2) of shape (N_MEASUREMENTS, N_CHANNELS),
