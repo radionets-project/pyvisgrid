@@ -1116,9 +1116,9 @@ class Gridder:
             ``1 - sqrt(1 - station_ids_unavail)`` of the stations is disabled.
             The achieved fraction is approximate, as only whole stations can be
             removed and baselines may contribute different numbers of
-            measurements. This allows simulating reduced operation capacity even after the main
-            simulation in pyvisgen and thus avoids having to rerun the same simulation
-            with different reduced arrays. Default: ``0.0``
+            measurements. This allows simulating reduced operation capacity even after
+            the main simulation in pyvisgen and thus avoids having to rerun the same
+            simulation with different reduced arrays. Default: ``0.0``
         img_size : int or None, optional
             Image size is read from the file. In case the image size cannot be
             read, e.g. because the sky image was not saved to the file ("file/sky/SI"),
