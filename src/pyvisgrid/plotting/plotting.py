@@ -87,6 +87,8 @@ def _get_norm(
         - ``sqrt``:         Returns a power norm with exponent 0.5, meaning the
                             square-root of the values.
 
+        - ``linear``:       Returns a linear norm.
+
         - other:            A value not declared above will be returned as is, meaning
                             that this could be any value which exists in matplotlib
                             itself.
@@ -139,6 +141,8 @@ def _get_norm(
 
         case "sqrt":
             return matplotlib.colors.PowerNorm(0.5, vmin=vmin, vmax=vmax)
+        case "linear":
+            return matplotlib.colors.Normalize(vmin=vmin, vmax=vmax)
         case _:
             return norm
 
@@ -311,16 +315,16 @@ def plot_ungridded_uv(
         The axes object.
     """
     if plot_args is None:
-        plot_args = dict(color="royalblue") if not show_times else dict()
+        plot_args = {"color": "royalblue"} if not show_times else {}
 
     if fig_args is None:
         fig_args = {}
 
     if save_args is None:
-        save_args = dict(bbox_inches="tight")
+        save_args = {"bbox_inches": "tight"}
 
     if aspect_args is None:
-        aspect_args = dict(aspect="equal", adjustable="box")
+        aspect_args = {"aspect": "equal", "adjustable": "box"}
 
     fig, ax = _configure_axes(fig=fig, ax=ax, fig_args=fig_args)
 
@@ -501,7 +505,7 @@ def plot_mask(
         fig_args = {}
 
     if save_args is None:
-        save_args = dict(bbox_inches="tight")
+        save_args = {"bbox_inches": "tight"}
 
     fig, ax = _configure_axes(fig=fig, ax=ax, fig_args=fig_args)
 
@@ -736,7 +740,7 @@ def plot_dirty_beam(
         fig_args = {}
 
     if save_args is None:
-        save_args = dict(bbox_inches="tight")
+        save_args = {"bbox_inches": "tight"}
 
     fig, ax = _configure_axes(fig=fig, ax=ax, fig_args=fig_args)
 

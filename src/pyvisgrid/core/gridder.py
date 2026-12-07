@@ -701,7 +701,7 @@ class Gridder:
         path: str,
         img_size: int,
         fov: float,
-        stokes_component: str = "I",
+        stokes_components: str | list[str] = "I",
         uv_colnames: dict | None = None,
     ) -> Gridder:
         """Initializes the gridder with the visibility data in a
@@ -721,8 +721,13 @@ class Gridder:
         fov : float
             The physical size of the image in asec.
 
-        stokes_component : str, optional
-            The name of the stokes component to grid (available: 'I', 'Q', 'U', 'V')
+        stokes_components : str | list[str], optional
+            The name(s) of the Stokes component(s) to grid
+            (available: 'I', 'Q', 'U', 'V').
+            Providing a list of multiple will attempt to load all
+            given components. This assumes that the dataset contains
+            correlations (circular or linear) that can be used to
+            calculate the given Stokes components.
             Default is ``I``.
 
         uv_colnames : dict, optional
@@ -730,6 +735,13 @@ class Gridder:
             Default is {'u': None, 'v': None}, meaning the default values of
             'UU' and 'VV' or 'UU--' and 'VV--' will be used.
         """
+
+        stokes_components = (
+            stokes_components
+            if isinstance(stokes_components, list)
+            else [stokes_components]
+        )
+
         if uv_colnames is None:
             uv_colnames = {"u": None, "v": None}
 
@@ -772,38 +784,41 @@ class Gridder:
         vis = data[0] + 1j * data[1]
         header = file[0].header
 
-        stokes_calc_param = get_fits_data_idx(
-            stokes_comp=stokes_component,
-            crval3=header["CRVAL3"],
-            cdelt3=header["CDELT3"],
-            naxis3=header["NAXIS3"],
-        )
-        data_idx = stokes_calc_param["data_idx"]
+        instance = None
+        for stokes_component in stokes_components:
+            stokes_calc_param = get_fits_data_idx(
+                stokes_comp=stokes_component,
+                crval3=header["CRVAL3"],
+                cdelt3=header["CDELT3"],
+                naxis3=header["NAXIS3"],
+            )
+            data_idx = stokes_calc_param["data_idx"]
 
-        stokes = vis[data_idx[0]] + stokes_calc_param["signum"] * vis[data_idx[1]]
+            stokes = vis[data_idx[0]] + stokes_calc_param["signum"] * vis[data_idx[1]]
 
-        if stokes_calc_param["imaginary"]:
-            stokes = 1j * stokes
+            if stokes_calc_param["imaginary"]:
+                stokes = 1j * stokes
 
-        corr_weights = np.clip(data[2, data_idx], a_min=0.0, a_max=None)
-        weights = combine_weights(corr_weights[0], corr_weights[1]).ravel()
+            corr_weights = np.clip(data[2, data_idx], a_min=0.0, a_max=None)
+            weights = combine_weights(corr_weights[0], corr_weights[1]).ravel()
 
-        instance = cls(
-            u_meter=u_meter,
-            v_meter=v_meter,
-            times=times,
-            img_size=img_size,
-            fov=fov,
-            src_ra=file[0].header["CRVAL6"] * 3600,
-            src_dec=file[0].header["CRVAL7"] * 3600,
-            ref_frequency=file[0].header["CRVAL4"],
-            frequency_offsets=file[1].data["IF FREQ"],
-            antenna_layout=Layout.from_uv_fits(path=path, sefd=0),
-        )
+            if instance is None:
+                instance = cls(
+                    u_meter=u_meter,
+                    v_meter=v_meter,
+                    times=times,
+                    img_size=img_size,
+                    fov=fov,
+                    src_ra=file[0].header["CRVAL6"] * 3600,
+                    src_dec=file[0].header["CRVAL7"] * 3600,
+                    ref_frequency=file[0].header["CRVAL4"],
+                    frequency_offsets=file[1].data["IF FREQ"],
+                    antenna_layout=Layout.from_uv_fits(path=path, sefd=0),
+                )
 
-        instance.stokes[stokes_component] = GridData(
-            vis_data=stokes.ravel(), weights=weights
-        )
+            instance.stokes[stokes_component] = GridData(
+                vis_data=stokes.ravel(), weights=weights
+            )
 
         return instance
 
@@ -814,7 +829,7 @@ class Gridder:
         img_size: int,
         fov: float,
         desc_id: int,
-        stokes_component: str = "I",
+        stokes_components: str | list[str] = "I",
         use_calibrated: bool = False,
         filter_flagged: bool = True,
     ) -> Gridder:
@@ -841,8 +856,13 @@ class Gridder:
             Note: Currently it is not supported to grid all visibilities of the
             observation in one image. It is planned to add that at a later point.
 
-        stokes_component : str, optional
-            The name of the stokes component to grid (available: 'I', 'Q', 'U', 'V')
+        stokes_components : str | list[str], optional
+            The name(s) of the Stokes component(s) to grid
+            (available: 'I', 'Q', 'U', 'V').
+            Providing a list of multiple will attempt to load all
+            given components. This assumes that the dataset contains
+            correlations (circular or linear) that can be used to
+            calculate the given Stokes components.
             Default is ``I``.
 
         use_calibrated: bool, optional
@@ -908,45 +928,50 @@ class Gridder:
         u_meter = uv[:, 0]
         v_meter = uv[:, 1]
 
-        stokes_calc_param = get_ms_data_idx(
-            stokes_comp=stokes_component, corr_types=pol_tab.getcell("CORR_TYPE", 0)
-        )
-        data_idx = stokes_calc_param["data_idx"]
+        instance = None
+        for stokes_component in stokes_components:
+            stokes_calc_param = get_ms_data_idx(
+                stokes_comp=stokes_component, corr_types=pol_tab.getcell("CORR_TYPE", 0)
+            )
+            data_idx = stokes_calc_param["data_idx"]
 
-        stokes = (
-            data[..., data_idx[0]]
-            + stokes_calc_param["signum"] * data[..., data_idx[1]]
-        )
+            stokes = (
+                data[..., data_idx[0]]
+                + stokes_calc_param["signum"] * data[..., data_idx[1]]
+            )
 
-        if stokes_calc_param["imaginary"]:
-            stokes = 1j * stokes
-        stokes = stokes.T  # ensure matching shape (N_CHANNELS, N_MEASUREMENTS)
+            if stokes_calc_param["imaginary"]:
+                stokes = 1j * stokes
+            stokes = stokes.T  # ensure matching shape (N_CHANNELS, N_MEASUREMENTS)
 
-        weights = combine_weights(weights[..., data_idx[0]], weights[..., data_idx[1]])
-        weights = weights.T
+            weights = combine_weights(
+                weights[..., data_idx[0]], weights[..., data_idx[1]]
+            )
+            weights = weights.T
 
-        # FIXME: probably some kind of difference in normalization.
-        # Factor 0.5 fixes this for now. Has to be investigated.
-        stokes *= 0.5
+            # FIXME: probably some kind of difference in normalization.
+            # Factor 0.5 fixes this for now. Has to be investigated.
+            stokes *= 0.5
 
-        src_ra, src_dec = np.rad2deg(source_table.getcol("DIRECTION")[0])
+            src_ra, src_dec = np.rad2deg(source_table.getcol("DIRECTION")[0])
 
-        instance = cls(
-            u_meter=u_meter,
-            v_meter=v_meter,
-            times=Time(times / 3600 / 24, format="mjd").mjd,
-            img_size=img_size,
-            fov=fov,
-            src_ra=src_ra,
-            src_dec=src_dec,
-            ref_frequency=ref_frequency,
-            frequency_offsets=frequency_offsets,
-            antenna_layout=Layout.from_measurement_set(root_path=path, sefd=0),
-        )
+            if instance is None:
+                instance = cls(
+                    u_meter=u_meter,
+                    v_meter=v_meter,
+                    times=Time(times / 3600 / 24, format="mjd").mjd,
+                    img_size=img_size,
+                    fov=fov,
+                    src_ra=src_ra,
+                    src_dec=src_dec,
+                    ref_frequency=ref_frequency,
+                    frequency_offsets=frequency_offsets,
+                    antenna_layout=Layout.from_measurement_set(root_path=path, sefd=0),
+                )
 
-        instance.stokes[stokes_component] = GridData(
-            vis_data=stokes.ravel(), weights=weights.ravel()
-        )
+            instance.stokes[stokes_component] = GridData(
+                vis_data=stokes.ravel(), weights=weights.ravel()
+            )
 
         return instance
 
