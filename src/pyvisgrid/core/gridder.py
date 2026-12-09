@@ -572,51 +572,59 @@ class Gridder:
 
         return grid_data
 
-    def grid(self, stokes_component: str = "I", weighting: str = "uniform") -> GridData:
+    def grid(
+        self,
+        stokes_components: str | list[str] | None = None,
+        weighting: str = "uniform",
+    ) -> None:
         """Grids given visibility data using the default Gridder for the
         radionets-project.
+        The gridded data can be accessed using the following syntax with
+        ``stokes_component`` being the name of the Stokes parameter to get
+        the gridded data for:
+
+        .. code-block:: python
+
+            grid_data = gridder[stokes_component]
 
         Parameters
         ----------
-        stokes_component : str, optional
-            The stokes component which should be gridded.
+        stokes_components : str | list[str] | None, optional
+            The stokes component(s) which should be gridded.
             The specified component has to be initialized first!
             Otherwise this will result in a ``KeyError``.
-            Default is ``'I'``.
+            Default is ``None``, meaning all initialized components
+            will be gridded.
 
         weighting : str, optional
             The weighting scheme, ``'uniform'`` (every occupied cell has the
             same weight) or ``'natural'`` (every cell is weighted with the sum
             of its noise weights). Default is ``'uniform'``.
-
-        Returns
-        -------
-        mask : numpy.ndarray, optional
-            The mask created from the given (u,v) coordinates. The mask contains
-            the number of (u,v) coordinates per pixel.
-
-        mask_real : numpy.ndarray, optional
-            The gridded real part of the visibilites.
-
-        mask_imag : numpy.ndarray, optional
-            The gridded imaginary part of the visibilities.
-
-        dirty_img_complex : numpy.ndarray, optional
-            The complex Dirty Image. This is the 2-dimensional Fourier transform
-            of the gridded visibilities.
         """
 
-        if stokes_component not in self.stokes:
+        if stokes_components is None:
+            stokes_components = list(self.stokes.keys())
+
+        if isinstance(stokes_components, str):
+            stokes_components = [stokes_components]
+
+        if not np.all(
+            [stokes_component in self.stokes for stokes_component in stokes_components]
+        ):
             raise KeyError(
-                f"The Stokes component {stokes_component} has not been initialized!"
+                "One or multiple of the requested Stokes components were"
+                " not initialized.\n\n"
+                f"Requested: {stokes_components}\n"
+                f"Initialized: {list(self.stokes.keys())}"
             )
 
-        return self._grid(
-            grid_data=self.stokes[stokes_component],
-            u_wave=self.u_wave,
-            v_wave=self.v_wave,
-            weighting=weighting,
-        )
+        for stokes_component in stokes_components:
+            self._grid(
+                grid_data=self.stokes[stokes_component],
+                u_wave=self.u_wave,
+                v_wave=self.v_wave,
+                weighting=weighting,
+            )
 
     def grid_time_series(
         self,
