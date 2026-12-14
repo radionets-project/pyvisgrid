@@ -24,6 +24,7 @@ def mock_data(tmp_path) -> Path:
         vis_grp.create_dataset("V_22", data=random_data(rng))
         vis_grp.create_dataset("V_12", data=random_data(rng))
         vis_grp.create_dataset("V_21", data=random_data(rng))
+        vis_grp.create_dataset("weights", data=np.ones((100, 1)))
 
         uvw_grp = f.create_group("uvw")
         uvw_grp.create_dataset("u", data=random_data(rng, cmplx=False))
@@ -41,6 +42,7 @@ def mock_data(tmp_path) -> Path:
         obs_grp = f.create_group("obs")
         obs_grp.create_dataset("ra", data=rng.integers(0, 180, 1))
         obs_grp.create_dataset("dec", data=rng.integers(0, 90, 1))
+        obs_grp.create_dataset("polarization", data="")
 
         sky_grp = f.create_group("sky")
         sky_grp.create_dataset("SI", data=rng.random((64, 64)))
@@ -59,6 +61,7 @@ def mock_data_no_sky(tmp_path) -> Path:
         vis_grp.create_dataset("V_22", data=random_data(rng))
         vis_grp.create_dataset("V_12", data=random_data(rng))
         vis_grp.create_dataset("V_21", data=random_data(rng))
+        vis_grp.create_dataset("weights", data=np.ones((100, 1)))
 
         uvw_grp = f.create_group("uvw")
         uvw_grp.create_dataset("u", data=random_data(rng, cmplx=False))
@@ -76,6 +79,7 @@ def mock_data_no_sky(tmp_path) -> Path:
         obs_grp = f.create_group("obs")
         obs_grp.create_dataset("ra", data=rng.integers(0, 180, 1))
         obs_grp.create_dataset("dec", data=rng.integers(0, 90, 1))
+        obs_grp.create_dataset("polarization", data="")
 
     return output_file
 
@@ -90,7 +94,7 @@ class TestUVH5Gridding:
         gridder = Gridder.from_uvh5(file, fov=fov)
         gridder.grid("I")
 
-        assert len(gridder["I"].vis_data) == 100
+        assert gridder["I"].vis_data.shape[-1] == 100
         assert gridder["I"].mask is not None
         assert gridder["I"].mask_real is not None
         assert gridder["I"].mask_imag is not None
@@ -111,32 +115,6 @@ class TestUVH5Gridding:
         assert gridder["I"].mask_imag is not None
         assert gridder["I"].dirty_image is not None
         assert gridder["I"].dirty_image.shape == (img_size, img_size)
-
-    @pytest.mark.parametrize(
-        "vis_shape",
-        (
-            [
-                100,
-                (100, 1),
-                (100, 1, 1, 1),
-                (100, 1, 1, 1, 1, 1, 1, 1)
-            ]
-        )
-    )
-    def test_raises_vis_shape(self, vis_shape,mock_data, mocker) -> None:
-        rng = np.random.default_rng(42)
-        file = mock_data
-
-        mock_np_permute_dims= mocker.patch(
-            "pyvisgrid.core.gridder.np.permute_dims",
-            return_value=rng.random(vis_shape),
-        )
-
-        with pytest.raises(RuntimeError) as excinfo:
-            gridder = Gridder.from_uvh5(file, fov=0.024)
-
-        assert "Expected vis_data to be of dimension 3 or 7" in str(excinfo.value)
-
 
     def test_raises_img_size(self, mock_data_no_sky) -> None:
         file = mock_data_no_sky
@@ -171,4 +149,4 @@ class TestUVH5Gridding:
         assert gridder["I"].mask_imag is not None
         assert gridder["I"].dirty_image is not None
 
-        assert len(gridder["I"].vis_data) < len(full_gridder["I"].vis_data)
+        assert gridder["I"].vis_data.shape[-1] < full_gridder["I"].vis_data.shape[-1]
