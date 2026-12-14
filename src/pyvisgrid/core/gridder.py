@@ -814,7 +814,9 @@ class Gridder:
             )
             data_idx = stokes_calc_param["data_idx"]
 
-            stokes = vis[data_idx[0]] + stokes_calc_param["signum"] * vis[data_idx[1]]
+            stokes = 0.5 * (
+                vis[data_idx[0]] + stokes_calc_param["signum"] * vis[data_idx[1]]
+            )
 
             if stokes_calc_param["imaginary"]:
                 stokes = 1j * stokes
@@ -955,7 +957,7 @@ class Gridder:
             )
             data_idx = stokes_calc_param["data_idx"]
 
-            stokes = (
+            stokes = 0.5 * (
                 data[..., data_idx[0]]
                 + stokes_calc_param["signum"] * data[..., data_idx[1]]
             )
@@ -968,10 +970,6 @@ class Gridder:
                 weights[..., data_idx[0]], weights[..., data_idx[1]]
             )
             weights = weights.T
-
-            # FIXME: probably some kind of difference in normalization.
-            # Factor 0.5 fixes this for now. Has to be investigated.
-            stokes *= 0.5
 
             instance.stokes[stokes_component] = GridData(
                 vis_data=stokes.ravel(), weights=weights.ravel()
@@ -1020,6 +1018,12 @@ class Gridder:
             correlations (circular or linear) that can be used to
             calculate the given Stokes components.
             Default is ``I``.
+
+        Notes
+        -----
+        The gridded Stokes visibilities follow the standard convention, e.g.
+        :math:`I = (V_{11} + V_{22}) / 2`, so that they are the Fourier transform
+        of the Stokes image in Jy.
         """
         u_meter = vis_data.u
         v_meter = vis_data.v
@@ -1103,7 +1107,9 @@ class Gridder:
             )
             data_idx = stokes_calc_param["data_idx"]
 
-            stokes = vis[data_idx[0]] + stokes_calc_param["signum"] * vis[data_idx[1]]
+            stokes = 0.5 * (
+                vis[data_idx[0]] + stokes_calc_param["signum"] * vis[data_idx[1]]
+            )
 
             if stokes_calc_param["imaginary"]:
                 stokes = 1j * stokes
@@ -1302,7 +1308,7 @@ class Gridder:
             )
             data_idx = stokes_calc_param["data_idx"]
 
-            stokes = (
+            stokes = 0.5 * (
                 vis_data[data_idx[0]]
                 + stokes_calc_param["signum"] * vis_data[data_idx[1]]
             )
