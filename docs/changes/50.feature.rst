@@ -1,3 +1,0 @@
-- Add ``GridDataSeries``` class
-- Add ``plotting.animations``` submodule
-- Update docstrings of ``plotting`` and ``core`` modules
